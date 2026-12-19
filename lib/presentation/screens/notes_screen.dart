@@ -12,6 +12,7 @@ import '../../domain/entities/general_note.dart';
 import '../../services/note_image_storage_service.dart';
 import '../providers/library_provider.dart';
 import '../widgets/shell_navigation_scope.dart';
+import 'media_viewer_screen.dart';
 
 enum _NoteSort { newest, oldest, titleAsc, titleDesc }
 
@@ -311,7 +312,14 @@ class _NoteCard extends StatelessWidget {
                     separatorBuilder: (_, __) => const SizedBox(width: 8),
                     itemBuilder: (context, index) {
                       return _NoteImageThumbnail(
-                          path: note.images[index].localPath);
+                        path: note.images[index].localPath,
+                        onTap: () => _openNoteImages(
+                          context,
+                          images: note.images,
+                          index: index,
+                          title: note.title,
+                        ),
+                      );
                     },
                   ),
                 ),
@@ -442,10 +450,19 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
               spacing: 10,
               runSpacing: 10,
               children: [
-                for (final image in _images)
+                for (var index = 0; index < _images.length; index++)
                   Stack(
                     children: [
-                      _NoteImageThumbnail(path: image.localPath, size: 104),
+                      _NoteImageThumbnail(
+                        path: _images[index].localPath,
+                        size: 104,
+                        onTap: () => _openNoteImages(
+                          context,
+                          images: _images,
+                          index: index,
+                          title: _viewerTitle,
+                        ),
+                      ),
                       Positioned(
                         top: 4,
                         right: 4,
@@ -453,6 +470,7 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
                           visualDensity: VisualDensity.compact,
                           tooltip: context.t('Remove image'),
                           onPressed: () {
+                            final image = _images[index];
                             setState(() => _images.remove(image));
                           },
                           icon: const Icon(Icons.close),
@@ -522,6 +540,11 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
     }
   }
 
+  String get _viewerTitle {
+    final title = _titleController.text.trim();
+    return title.isEmpty ? context.t('Images') : title;
+  }
+
   String _resolvedTitle(String body) {
     final title = _titleController.text.trim();
     if (title.isNotEmpty) {
@@ -540,15 +563,21 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
 }
 
 class _NoteImageThumbnail extends StatelessWidget {
-  const _NoteImageThumbnail({required this.path, this.size = 72});
+  const _NoteImageThumbnail({
+    required this.path,
+    this.size = 72,
+    this.onTap,
+  });
 
   final String path;
   final double size;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
+    final borderRadius = BorderRadius.circular(8);
+    final image = ClipRRect(
+      borderRadius: borderRadius,
       child: Image.file(
         File(path),
         width: size,
@@ -563,7 +592,59 @@ class _NoteImageThumbnail extends StatelessWidget {
         ),
       ),
     );
+    if (onTap == null) {
+      return image;
+    }
+    return InkWell(
+      onTap: onTap,
+      borderRadius: borderRadius,
+      child: image,
+    );
   }
+}
+
+Future<void> _openNoteImages(
+  BuildContext context, {
+  required List<NoteImage> images,
+  required int index,
+  required String title,
+}) async {
+  final selectedPath = images[index].localPath.trim();
+  if (selectedPath.isEmpty || !await File(selectedPath).exists()) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.t('Image file was not found'))),
+      );
+    }
+    return;
+  }
+
+  final viewerItems = <ImageViewerItem>[];
+  var initialIndex = 0;
+  for (var i = 0; i < images.length; i++) {
+    final path = images[i].localPath.trim();
+    if (path.isEmpty) {
+      continue;
+    }
+    if (i == index) {
+      initialIndex = viewerItems.length;
+    }
+    viewerItems.add(ImageViewerItem(path: path, title: title));
+  }
+
+  if (!context.mounted) {
+    return;
+  }
+  await Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => FullscreenImageScreen(
+        path: selectedPath,
+        title: title,
+        items: viewerItems,
+        initialIndex: initialIndex,
+      ),
+    ),
+  );
 }
 
 String _formatDateTime(DateTime value) {

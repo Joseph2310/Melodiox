@@ -424,6 +424,8 @@ class _DisplaySettingsScreen extends StatelessWidget {
           SizedBox(height: 12),
           _PlaylistItemFieldsSection(),
           SizedBox(height: 12),
+          _SongFormSectionsSection(),
+          SizedBox(height: 12),
           _IncompleteSongStyleSection(),
           SizedBox(height: 12),
           _LyricsDisplaySection(),
@@ -741,6 +743,53 @@ class _PlaylistItemFieldsSection extends StatelessWidget {
   }
 }
 
+class _SongFormSectionsSection extends StatelessWidget {
+  const _SongFormSectionsSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = context.watch<SettingsProvider>();
+    final sections = settings.songFormSections;
+    return Card(
+      child: ExpansionTile(
+        leading: const Icon(Icons.edit_note_outlined),
+        title: Text(context.t('Song sections')),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        children: [
+          ReorderableListView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: sections.length,
+            onReorderItem: (oldIndex, newIndex) {
+              final next = [...sections];
+              final item = next.removeAt(oldIndex);
+              next.insert(newIndex, item);
+              settings.setSongFormSections(next);
+            },
+            itemBuilder: (context, index) {
+              final section = sections[index];
+              return ListTile(
+                key: ValueKey('song-form-section-${section.storageValue}'),
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(_iconForSongFormSection(section)),
+                title: Text(context.t(section.label)),
+                trailing: ReorderableDragStartListener(
+                  index: index,
+                  child: IconButton(
+                    tooltip: context.t('Reorder'),
+                    onPressed: () {},
+                    icon: const Icon(Icons.drag_handle),
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 IconData _iconForSongCardField(SongCardField field) {
   return switch (field) {
     SongCardField.myKey => Icons.music_note,
@@ -754,6 +803,17 @@ IconData _iconForSongCardField(SongCardField field) {
     SongCardField.myScale => Icons.auto_graph_outlined,
     SongCardField.originalKey => Icons.key_outlined,
     SongCardField.notes => Icons.notes_outlined,
+  };
+}
+
+IconData _iconForSongFormSection(SongFormSection section) {
+  return switch (section) {
+    SongFormSection.optionalInformation => Icons.more_horiz,
+    SongFormSection.chordItems => Icons.piano_outlined,
+    SongFormSection.rhythmItems => Icons.timer_outlined,
+    SongFormSection.lyrics => Icons.article_outlined,
+    SongFormSection.noteItems => Icons.notes_outlined,
+    SongFormSection.media => Icons.perm_media_outlined,
   };
 }
 

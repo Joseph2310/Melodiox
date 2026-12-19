@@ -13,7 +13,7 @@ class DatabaseSchema {
   const DatabaseSchema._();
 
   static const databaseName = 'personal_hymns_library.db';
-  static const version = 21;
+  static const version = 22;
 
   static Future<void> reset(Database db) async {
     final batch = db.batch();
@@ -33,6 +33,7 @@ class DatabaseSchema {
       'note_images',
       'general_notes',
       'circle_tutorials',
+      'chord_conversion_items',
       'lyrics_library_entries',
       'musical_scales',
       'songs',
@@ -155,6 +156,11 @@ class DatabaseSchema {
       await _seedDefaultScales(db, replaceDetails: true);
       await _seedDefaultScaleChords(db);
       await _reorderDefaultScaleChords(db);
+    }
+    if (oldVersion < 22) {
+      final batch = db.batch();
+      _createChordConversionItemsTable(batch);
+      await batch.commit(noResult: true);
     }
   }
 
@@ -280,6 +286,7 @@ class DatabaseSchema {
     _createCircleTutorialsTable(batch);
     _createGeneralNotesTables(batch);
     _createLyricsLibraryTable(batch);
+    _createChordConversionItemsTable(batch);
 
     batch.execute('CREATE INDEX idx_songs_name ON songs(name)');
     batch.execute('CREATE INDEX idx_songs_favorite ON songs(favorite)');
@@ -549,6 +556,26 @@ class DatabaseSchema {
     );
     batch.execute(
       'CREATE UNIQUE INDEX IF NOT EXISTS idx_lyrics_library_source_unique ON lyrics_library_entries(source, sourceId) WHERE sourceId IS NOT NULL',
+    );
+  }
+
+  static void _createChordConversionItemsTable(Batch batch) {
+    batch.execute('''
+      CREATE TABLE IF NOT EXISTS chord_conversion_items (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        notes TEXT NOT NULL DEFAULT '',
+        sourceScale TEXT NOT NULL,
+        targetScale TEXT NOT NULL,
+        distanceLabel TEXT NOT NULL,
+        semitoneLabel TEXT NOT NULL,
+        pairs TEXT NOT NULL DEFAULT '[]',
+        createdAt TEXT NOT NULL,
+        updatedAt TEXT NOT NULL
+      )
+    ''');
+    batch.execute(
+      'CREATE INDEX IF NOT EXISTS idx_chord_conversion_items_updated ON chord_conversion_items(updatedAt)',
     );
   }
 

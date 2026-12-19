@@ -112,6 +112,37 @@ enum PlaylistItemField {
   }
 }
 
+enum SongFormSection {
+  optionalInformation,
+  chordItems,
+  rhythmItems,
+  lyrics,
+  noteItems,
+  media;
+
+  String get storageValue {
+    return switch (this) {
+      SongFormSection.optionalInformation => 'optionalInformation',
+      SongFormSection.chordItems => 'chordItems',
+      SongFormSection.rhythmItems => 'rhythmItems',
+      SongFormSection.lyrics => 'lyrics',
+      SongFormSection.noteItems => 'noteItems',
+      SongFormSection.media => 'media',
+    };
+  }
+
+  String get label {
+    return switch (this) {
+      SongFormSection.optionalInformation => 'Optional Information',
+      SongFormSection.chordItems => 'Chord Items',
+      SongFormSection.rhythmItems => 'Rhythm Items',
+      SongFormSection.lyrics => 'Lyrics',
+      SongFormSection.noteItems => 'Note items',
+      SongFormSection.media => 'Media',
+    };
+  }
+}
+
 enum IncompleteSongCardStyle {
   none,
   soft,
@@ -178,6 +209,7 @@ class SettingsProvider extends ChangeNotifier {
   static const _languageKey = 'language';
   static const _songCardFieldsKey = 'songCardFields';
   static const _playlistItemFieldsKey = 'playlistItemFields';
+  static const _songFormSectionsKey = 'songFormSections';
   static const _incompleteSongCardStyleKey = 'incompleteSongCardStyle';
   static const _incompleteSongCardColorKey = 'incompleteSongCardColor';
   static const _lyricsFontSizeKey = 'lyricsFontSize';
@@ -193,12 +225,21 @@ class SettingsProvider extends ChangeNotifier {
   static const _defaultPlaylistItemFields = [
     PlaylistItemField.myKey,
   ];
+  static const _defaultSongFormSections = [
+    SongFormSection.optionalInformation,
+    SongFormSection.chordItems,
+    SongFormSection.rhythmItems,
+    SongFormSection.lyrics,
+    SongFormSection.noteItems,
+    SongFormSection.media,
+  ];
 
   ThemeMode _themeMode = ThemeMode.system;
   bool _keepScreenAwake = false;
   AppLanguage _language = AppLanguage.english;
   List<SongCardField> _songCardFields = _defaultSongCardFields;
   List<PlaylistItemField> _playlistItemFields = _defaultPlaylistItemFields;
+  List<SongFormSection> _songFormSections = _defaultSongFormSections;
   IncompleteSongCardStyle _incompleteSongCardStyle =
       IncompleteSongCardStyle.soft;
   IncompleteSongCardColor _incompleteSongCardColor =
@@ -212,6 +253,8 @@ class SettingsProvider extends ChangeNotifier {
   List<SongCardField> get songCardFields => List.unmodifiable(_songCardFields);
   List<PlaylistItemField> get playlistItemFields =>
       List.unmodifiable(_playlistItemFields);
+  List<SongFormSection> get songFormSections =>
+      List.unmodifiable(_songFormSections);
   IncompleteSongCardStyle get incompleteSongCardStyle =>
       _incompleteSongCardStyle;
   IncompleteSongCardColor get incompleteSongCardColor =>
@@ -233,6 +276,9 @@ class SettingsProvider extends ChangeNotifier {
     );
     _playlistItemFields = _playlistItemFieldsFromStorage(
       preferences.getStringList(_playlistItemFieldsKey),
+    );
+    _songFormSections = _songFormSectionsFromStorage(
+      preferences.getStringList(_songFormSectionsKey),
     );
     _incompleteSongCardStyle = _incompleteStyleFromStorage(
       preferences.getString(_incompleteSongCardStyleKey),
@@ -286,6 +332,16 @@ class SettingsProvider extends ChangeNotifier {
     await preferences.setStringList(
       _playlistItemFieldsKey,
       values.map((field) => field.storageValue).toList(),
+    );
+  }
+
+  Future<void> setSongFormSections(List<SongFormSection> values) async {
+    _songFormSections = _normalizeSongFormSections(values);
+    notifyListeners();
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setStringList(
+      _songFormSectionsKey,
+      _songFormSections.map((section) => section.storageValue).toList(),
     );
   }
 
@@ -363,6 +419,38 @@ class SettingsProvider extends ChangeNotifier {
       }
     }
     return fields;
+  }
+
+  List<SongFormSection> _songFormSectionsFromStorage(List<String>? values) {
+    if (values == null) {
+      return _defaultSongFormSections;
+    }
+    final sections = <SongFormSection>[];
+    for (final value in values) {
+      for (final section in SongFormSection.values) {
+        if (section.storageValue == value && !sections.contains(section)) {
+          sections.add(section);
+        }
+      }
+    }
+    return _normalizeSongFormSections(sections);
+  }
+
+  List<SongFormSection> _normalizeSongFormSections(
+    List<SongFormSection> values,
+  ) {
+    final sections = <SongFormSection>[];
+    for (final section in values) {
+      if (!sections.contains(section)) {
+        sections.add(section);
+      }
+    }
+    for (final section in _defaultSongFormSections) {
+      if (!sections.contains(section)) {
+        sections.add(section);
+      }
+    }
+    return sections;
   }
 
   IncompleteSongCardStyle _incompleteStyleFromStorage(String? value) {

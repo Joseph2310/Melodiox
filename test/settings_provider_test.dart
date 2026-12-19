@@ -89,4 +89,30 @@ void main() {
 
     expect(reloadedProvider.lyricsFontSize, 34);
   });
+
+  test('saves and loads song edit section order', () async {
+    SharedPreferences.setMockInitialValues({});
+    final provider = SettingsProvider();
+
+    await provider.setSongFormSections([
+      SongFormSection.media,
+      SongFormSection.lyrics,
+      SongFormSection.optionalInformation,
+      SongFormSection.chordItems,
+      SongFormSection.rhythmItems,
+      SongFormSection.noteItems,
+    ]);
+
+    final preferences = await SharedPreferences.getInstance();
+    expect(preferences.getStringList('songFormSections')?.first, 'media');
+
+    final reloadedProvider = SettingsProvider();
+    await reloadedProvider.load();
+
+    expect(reloadedProvider.songFormSections.first, SongFormSection.media);
+    expect(
+      reloadedProvider.songFormSections,
+      containsAll(SongFormSection.values),
+    );
+  });
 }

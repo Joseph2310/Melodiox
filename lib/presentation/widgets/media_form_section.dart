@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/constants/media_types.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../domain/entities/media_item.dart';
+import 'media_download_button.dart';
 
 class MediaFormSection extends StatelessWidget {
   const MediaFormSection({
@@ -21,6 +22,7 @@ class MediaFormSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ExpansionTile(
+      tilePadding: EdgeInsets.zero,
       leading: const Icon(Icons.perm_media_outlined),
       title: Text(context.t('Media')),
       childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -51,10 +53,16 @@ class MediaFormSection extends StatelessWidget {
               subtitle: Text(
                 media[index].externalUrl ?? media[index].localPath ?? '',
               ),
-              trailing: IconButton(
-                tooltip: context.t('Remove'),
-                onPressed: () => onRemove(media[index]),
-                icon: const Icon(Icons.close),
+              trailing: Wrap(
+                spacing: 4,
+                children: [
+                  MediaDownloadButton(media: media[index]),
+                  IconButton(
+                    tooltip: context.t('Remove'),
+                    onPressed: () => onRemove(media[index]),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
               ),
             ),
       ],

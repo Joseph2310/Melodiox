@@ -13,6 +13,7 @@ import '../../domain/entities/song.dart';
 import '../../domain/entities/song_chord_item.dart';
 import '../../domain/entities/tutorial_detail.dart';
 import '../providers/library_provider.dart';
+import '../providers/settings_provider.dart';
 import '../widgets/media_section.dart';
 import '../widgets/tutorial_media.dart';
 import 'chord_tutorials_screen.dart';
@@ -39,6 +40,7 @@ class SongDetailsScreen extends StatelessWidget {
             ),
           );
         }
+        final settings = context.watch<SettingsProvider>();
 
         return Scaffold(
           appBar: AppBar(
@@ -72,52 +74,74 @@ class SongDetailsScreen extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: 24),
             children: [
               _Header(song: song),
-              _InfoSection(song: song, scales: library.scales),
-              _RhythmDetailsSection(song: song),
-              _LyricsExpansion(text: song.lyrics),
-              _TextExpansion(
-                title: 'Notes',
-                icon: Icons.notes_outlined,
-                text: song.noteItems.isEmpty ? song.notes : null,
-                notes: song.noteItems,
-              ),
-              _SongChordsSection(song: song),
-              ExpansionTile(
-                leading: const Icon(Icons.graphic_eq_outlined),
-                title: Text(context.t('Melody Images')),
-                children: [
-                  MediaSection(media: song.media, type: MediaType.melodyImage),
-                ],
-              ),
-              ExpansionTile(
-                leading: const Icon(Icons.movie_outlined),
-                title: Text(context.t('Performance Video')),
-                children: [
-                  MediaSection(
-                    media: song.media,
-                    type: MediaType.performanceVideo,
-                  ),
-                ],
-              ),
-              ExpansionTile(
-                leading: const Icon(Icons.audiotrack_outlined),
-                title: Text(context.t('Audio')),
-                children: [
-                  MediaSection(media: song.media, type: MediaType.songAudio),
-                ],
-              ),
-              ExpansionTile(
-                leading: const Icon(Icons.record_voice_over_outlined),
-                title: Text(context.t('Vocals Only')),
-                children: [
-                  MediaSection(media: song.media, type: MediaType.vocalAudio),
-                ],
-              ),
+              for (final section in settings.songFormSections)
+                ..._sectionWidgets(context, section, song, library),
             ],
           ),
         );
       },
     );
+  }
+
+  List<Widget> _sectionWidgets(
+    BuildContext context,
+    SongFormSection section,
+    Song song,
+    LibraryProvider library,
+  ) {
+    return switch (section) {
+      SongFormSection.optionalInformation => [
+          _InfoSection(song: song, scales: library.scales),
+        ],
+      SongFormSection.chordItems => [_SongChordsSection(song: song)],
+      SongFormSection.rhythmItems => [_RhythmDetailsSection(song: song)],
+      SongFormSection.lyrics => [_LyricsExpansion(text: song.lyrics)],
+      SongFormSection.noteItems => [
+          _TextExpansion(
+            title: 'Notes',
+            icon: Icons.notes_outlined,
+            text: song.noteItems.isEmpty ? song.notes : null,
+            notes: song.noteItems,
+          ),
+        ],
+      SongFormSection.media => _mediaSections(context, song),
+    };
+  }
+
+  List<Widget> _mediaSections(BuildContext context, Song song) {
+    return [
+      ExpansionTile(
+        leading: const Icon(Icons.graphic_eq_outlined),
+        title: Text(context.t('Melody Images')),
+        children: [
+          MediaSection(media: song.media, type: MediaType.melodyImage),
+        ],
+      ),
+      ExpansionTile(
+        leading: const Icon(Icons.movie_outlined),
+        title: Text(context.t('Performance Video')),
+        children: [
+          MediaSection(
+            media: song.media,
+            type: MediaType.performanceVideo,
+          ),
+        ],
+      ),
+      ExpansionTile(
+        leading: const Icon(Icons.audiotrack_outlined),
+        title: Text(context.t('Audio')),
+        children: [
+          MediaSection(media: song.media, type: MediaType.songAudio),
+        ],
+      ),
+      ExpansionTile(
+        leading: const Icon(Icons.record_voice_over_outlined),
+        title: Text(context.t('Vocals Only')),
+        children: [
+          MediaSection(media: song.media, type: MediaType.vocalAudio),
+        ],
+      ),
+    ];
   }
 
   Future<void> _editSong(BuildContext context, Song song) async {
@@ -288,6 +312,7 @@ class _SongChordItemView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final title = context.t('Chord Item {index}', {'index': index + 1});
+    final summary = item.summary.isEmpty ? context.t('No items') : item.summary;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
       child: DecoratedBox(
@@ -295,23 +320,31 @@ class _SongChordItemView extends StatelessWidget {
           color: Theme.of(context).colorScheme.surfaceContainerHighest,
           borderRadius: BorderRadius.circular(8),
         ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: Theme.of(context).textTheme.titleSmall),
-              if (item.chords.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                for (final selection in item.chords)
-                  _ChordSelectionTile(selection: selection),
-              ],
-              if (item.images.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                MediaSection(media: item.images, type: MediaType.chordImage),
-              ],
-            ],
+        child: ExpansionTile(
+          tilePadding: const EdgeInsetsDirectional.fromSTEB(12, 2, 8, 2),
+          childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          maintainState: true,
+          leading: CircleAvatar(child: Text('${index + 1}')),
+          title: Text(title, style: Theme.of(context).textTheme.titleSmall),
+          subtitle: Text(
+            summary,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
           ),
+          children: [
+            if (item.chords.isEmpty && item.images.isEmpty)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(context.t('No items')),
+              ),
+            if (item.chords.isNotEmpty)
+              for (final selection in item.chords)
+                _ChordSelectionTile(selection: selection),
+            if (item.images.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              MediaSection(media: item.images, type: MediaType.chordImage),
+            ],
+          ],
         ),
       ),
     );

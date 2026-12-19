@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../core/constants/media_types.dart';
 import '../../core/constants/music_keys.dart';
 import '../../core/localization/app_localizations.dart';
+import '../../core/utils/chord_transposer.dart';
 import '../../core/utils/song_validation.dart';
 import '../../domain/entities/chord_tutorial.dart';
 import '../../domain/entities/lyrics_library_entry.dart';
@@ -19,10 +20,12 @@ import '../../domain/entities/tag.dart';
 import '../../domain/entities/tutorial_detail.dart';
 import '../../services/media_storage_service.dart';
 import '../providers/library_provider.dart';
+import '../widgets/chord_selection_dialog.dart';
 import '../widgets/media_form_section.dart';
 import '../widgets/tutorial_fields.dart';
 import '../widgets/tutorial_media.dart';
 import 'lyrics_library_screen.dart';
+import '../providers/settings_provider.dart';
 
 class SongFormScreen extends StatefulWidget {
   const SongFormScreen({this.song, super.key});
@@ -182,13 +185,32 @@ class _SongFormScreenState extends State<SongFormScreen> {
   @override
   Widget build(BuildContext context) {
     final library = context.watch<LibraryProvider>();
+    final settings = context.watch<SettingsProvider>();
     final scaleValues =
         library.scales.map((scale) => scale.displayName).toList();
     return Scaffold(
       appBar: AppBar(
         title: Text(context.t(_isEditing ? 'Edit Song' : 'Add Song')),
         actions: [
-          TextButton.icon(
+          IconButton(
+            tooltip: context.t(_favorite ? 'Remove favorite' : 'Add favorite'),
+            onPressed:
+                _isSaving ? null : () => setState(() => _favorite = !_favorite),
+            icon: Icon(_favorite ? Icons.star : Icons.star_border),
+          ),
+          IconButton(
+            tooltip: context.t(_completed ? 'Mark not ready' : 'Mark ready'),
+            onPressed: _isSaving
+                ? null
+                : () => setState(() => _completed = !_completed),
+            icon: Icon(
+              _completed
+                  ? Icons.task_alt
+                  : Icons.radio_button_unchecked_outlined,
+            ),
+          ),
+          IconButton(
+            tooltip: context.t('Save'),
             onPressed: _isSaving ? null : _save,
             icon: _isSaving
                 ? const SizedBox.square(
@@ -196,7 +218,6 @@ class _SongFormScreenState extends State<SongFormScreen> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(Icons.save),
-            label: Text(context.t('Save')),
           ),
         ],
       ),
@@ -239,115 +260,72 @@ class _SongFormScreenState extends State<SongFormScreen> {
               values: _quarterTones,
               onChanged: (values) => setState(() => _quarterTones = values),
             ),
-            const SizedBox(height: 12),
-            _OptionalFields(
-              originalScale: _originalScale,
-              myScale: _myScale,
-              scaleValues: scaleValues,
-              originalStartingKey: _originalStartingKey,
-              onOriginalScaleChanged: (value) =>
-                  setState(() => _originalScale = value),
-              onMyScaleChanged: (value) => setState(() => _myScale = value),
-              onOriginalStartingKeyChanged: (value) {
-                setState(() => _originalStartingKey = value);
-              },
-            ),
-            const SizedBox(height: 12),
-            _MultiSelectField<Tag>(
-              label: 'Tags',
-              icon: Icons.sell_outlined,
-              values: library.tags,
-              selectedValues: _tags,
-              valueLabel: (tag) => tag.name,
-              emptyLabel: 'No tags selected',
-              dialogTitle: 'Select tags',
-              onChanged: (values) => setState(() => _tags = values),
-            ),
-            const SizedBox(height: 12),
-            _SongChordItemsEditor(
-              availableChords: library.chordTutorials,
-              availableScales: library.scales,
-              originalScale: _originalScale,
-              myScale: _myScale,
-              chordItems: _chordItems,
-              onChanged: (items) => setState(() => _chordItems = items),
-              onPickImage: _pickChordImage,
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              secondary: Icon(
-                _favorite ? Icons.star : Icons.star_border,
-              ),
-              title: Text(context.t('Favorite')),
-              value: _favorite,
-              onChanged: (value) => setState(() => _favorite = value),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              secondary: const Icon(Icons.task_alt_outlined),
-              title: Text(context.t('Ready')),
-              subtitle: Text(context.t('Has enough information for use')),
-              value: _completed,
-              onChanged: (value) => setState(() => _completed = value),
-            ),
-            _RhythmItemEditor(
-              availableRhythms: library.rhythms,
-              rhythmItems: _rhythmItems,
-              onChanged: (values) => setState(() => _rhythmItems = values),
-              onCreate: () => _createRhythm(context),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Icon(
-                  Icons.article_outlined,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    context.t('Lyrics'),
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                ),
-                OutlinedButton.icon(
-                  onPressed: _importLyrics,
-                  icon: const Icon(Icons.search),
-                  label: Text(context.t('Find in lyrics library')),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            TextFormField(
-              controller: _lyricsController,
-              minLines: 4,
-              maxLines: 12,
-              decoration: InputDecoration(
-                labelText: context.t('Lyrics'),
-                alignLabelWithHint: true,
-              ),
-            ),
-            const SizedBox(height: 12),
-            TutorialNotesEditor(
-              notes: _noteItems,
-              onChanged: (items) => setState(() => _noteItems = items),
-            ),
-            const SizedBox(height: 12),
-            MediaFormSection(
-              media: _media,
-              availableTypes: const [
-                MediaType.melodyImage,
-                MediaType.performanceVideo,
-                MediaType.songAudio,
-                MediaType.vocalAudio,
-              ],
-              onAdd: _addMedia,
-              onRemove: (item) => setState(() => _media.remove(item)),
-            ),
+            for (final section in settings.songFormSections) ...[
+              const SizedBox(height: 12),
+              _buildSection(section, library, scaleValues),
+            ],
           ],
         ),
       ),
     );
+  }
+
+  Widget _buildSection(
+    SongFormSection section,
+    LibraryProvider library,
+    List<String> scaleValues,
+  ) {
+    return switch (section) {
+      SongFormSection.optionalInformation => _OptionalFields(
+          originalScale: _originalScale,
+          myScale: _myScale,
+          scaleValues: scaleValues,
+          originalStartingKey: _originalStartingKey,
+          tags: _tags,
+          tagValues: library.tags,
+          onOriginalScaleChanged: (value) =>
+              setState(() => _originalScale = value),
+          onMyScaleChanged: (value) => setState(() => _myScale = value),
+          onOriginalStartingKeyChanged: (value) {
+            setState(() => _originalStartingKey = value);
+          },
+          onTagsChanged: (values) => setState(() => _tags = values),
+        ),
+      SongFormSection.chordItems => _SongChordItemsEditor(
+          availableChords: library.chordTutorials,
+          availableScales: library.scales,
+          originalScale: _originalScale,
+          myScale: _myScale,
+          chordItems: _chordItems,
+          onChanged: (items) => setState(() => _chordItems = items),
+          onPickImage: _pickChordImage,
+        ),
+      SongFormSection.rhythmItems => _RhythmItemEditor(
+          availableRhythms: library.rhythms,
+          rhythmItems: _rhythmItems,
+          onChanged: (values) => setState(() => _rhythmItems = values),
+          onCreate: () => _createRhythm(context),
+        ),
+      SongFormSection.lyrics => _LyricsEditor(
+          controller: _lyricsController,
+          onImport: _importLyrics,
+        ),
+      SongFormSection.noteItems => TutorialNotesEditor(
+          notes: _noteItems,
+          onChanged: (items) => setState(() => _noteItems = items),
+        ),
+      SongFormSection.media => MediaFormSection(
+          media: _media,
+          availableTypes: const [
+            MediaType.melodyImage,
+            MediaType.performanceVideo,
+            MediaType.songAudio,
+            MediaType.vocalAudio,
+          ],
+          onAdd: _addMedia,
+          onRemove: (item) => setState(() => _media.remove(item)),
+        ),
+    };
   }
 
   Future<void> _addMedia(MediaType initialType) async {
@@ -775,6 +753,48 @@ class _QuarterTonePicker extends StatelessWidget {
   }
 }
 
+class _LyricsEditor extends StatelessWidget {
+  const _LyricsEditor({
+    required this.controller,
+    required this.onImport,
+  });
+
+  final TextEditingController controller;
+  final VoidCallback onImport;
+
+  @override
+  Widget build(BuildContext context) {
+    return ExpansionTile(
+      tilePadding: EdgeInsets.zero,
+      leading: const Icon(Icons.article_outlined),
+      title: Text(context.t('Lyrics')),
+      childrenPadding: const EdgeInsets.only(bottom: 8),
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            onPressed: onImport,
+            icon: const Icon(Icons.search),
+            label: Text(context.t('Find in lyrics library')),
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextFormField(
+          controller: controller,
+          minLines: 4,
+          maxLines: 12,
+          decoration: InputDecoration(
+            labelText: context.t('Lyrics'),
+            alignLabelWithHint: true,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+enum _SongChordItemAction { convert, edit, remove }
+
 class _SongChordItemsEditor extends StatelessWidget {
   const _SongChordItemsEditor({
     required this.availableChords,
@@ -797,6 +817,7 @@ class _SongChordItemsEditor extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ExpansionTile(
+      tilePadding: EdgeInsets.zero,
       leading: const Icon(Icons.piano_outlined),
       title: Text(context.t('Chord Items')),
       childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -847,18 +868,54 @@ class _SongChordItemsEditor extends StatelessWidget {
                         icon: const Icon(Icons.drag_handle),
                       ),
                     ),
-                    IconButton(
-                      tooltip: context.t('Edit'),
-                      onPressed: () => _editItem(context, index: index),
-                      icon: const Icon(Icons.edit),
-                    ),
-                    IconButton(
-                      tooltip: context.t('Remove'),
-                      onPressed: () {
-                        final next = [...chordItems]..removeAt(index);
-                        onChanged(_reposition(next));
+                    PopupMenuButton<_SongChordItemAction>(
+                      tooltip: context.t('Chord item actions'),
+                      onSelected: (action) {
+                        switch (action) {
+                          case _SongChordItemAction.convert:
+                            _convertItem(context, index);
+                            break;
+                          case _SongChordItemAction.edit:
+                            _editItem(context, index: index);
+                            break;
+                          case _SongChordItemAction.remove:
+                            final next = [...chordItems]..removeAt(index);
+                            onChanged(_reposition(next));
+                            break;
+                        }
                       },
-                      icon: const Icon(Icons.close),
+                      itemBuilder: (context) => [
+                        PopupMenuItem(
+                          value: _SongChordItemAction.convert,
+                          enabled: item.chords.any(
+                            (selection) => ChordTransposer.isSupportedChordType(
+                              selection.chord.type,
+                            ),
+                          ),
+                          child: ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: const Icon(Icons.compare_arrows),
+                            title: Text(context.t('Convert chords')),
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: _SongChordItemAction.edit,
+                          child: ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: const Icon(Icons.edit),
+                            title: Text(context.t('Edit')),
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: _SongChordItemAction.remove,
+                          child: ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: const Icon(Icons.close),
+                            title: Text(context.t('Remove')),
+                          ),
+                        ),
+                      ],
+                      icon: const Icon(Icons.more_vert),
                     ),
                   ],
                 ),
@@ -893,10 +950,474 @@ class _SongChordItemsEditor extends StatelessWidget {
     onChanged(_reposition(next));
   }
 
+  Future<void> _convertItem(BuildContext context, int index) async {
+    final item = chordItems[index];
+    final supportedChords = item.chords
+        .where(
+          (selection) =>
+              ChordTransposer.isSupportedChordType(selection.chord.type),
+        )
+        .toList(growable: false);
+    final result = await showDialog<List<SongChordSelection>>(
+      context: context,
+      builder: (context) => _SongChordConversionDialog(
+        availableChords: availableChords,
+        availableScales: availableScales,
+        selectedChords: supportedChords,
+        originalScale: originalScale,
+        myScale: myScale,
+      ),
+    );
+    if (result == null || result.isEmpty) {
+      return;
+    }
+    final next = [
+      ...chordItems,
+      SongChordItem(chords: result),
+    ];
+    onChanged(_reposition(next));
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.t('Converted chord item added'))),
+      );
+    }
+  }
+
   List<SongChordItem> _reposition(List<SongChordItem> items) {
     return [
       for (var i = 0; i < items.length; i++) items[i].copyWith(position: i),
     ];
+  }
+}
+
+class _SongChordConversionDialog extends StatefulWidget {
+  const _SongChordConversionDialog({
+    required this.availableChords,
+    required this.availableScales,
+    required this.selectedChords,
+    required this.originalScale,
+    required this.myScale,
+  });
+
+  final List<ChordTutorial> availableChords;
+  final List<MusicalScale> availableScales;
+  final List<SongChordSelection> selectedChords;
+  final String? originalScale;
+  final String? myScale;
+
+  @override
+  State<_SongChordConversionDialog> createState() =>
+      _SongChordConversionDialogState();
+}
+
+class _SongChordConversionDialogState
+    extends State<_SongChordConversionDialog> {
+  MusicalScale? _sourceScale;
+  MusicalScale? _targetScale;
+  late List<SongChordSelection> _sourceChords;
+  late List<bool> _selectedResults;
+
+  @override
+  void initState() {
+    super.initState();
+    _sourceChords = [...widget.selectedChords];
+    _sourceScale = _scaleFor(widget.originalScale) ??
+        _scaleFor(widget.myScale) ??
+        _firstScale();
+    _targetScale = _resolveTargetScale(
+      _sourceScale,
+      preferredScale: _scaleFor(widget.myScale),
+    );
+    _selectedResults = List<bool>.filled(_sourceChords.length, true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sourceScale = _sourceScale;
+    final targetScales = _targetScalesFor(sourceScale);
+    final targetScale = _targetScaleIn(targetScales, _targetScale) ??
+        _resolveTargetScale(sourceScale);
+    final results = sourceScale == null || targetScale == null
+        ? const <ChordTranspositionResult>[]
+        : ChordTransposer.transposeSelections(
+            selections: _sourceChords,
+            sourceScale: sourceScale,
+            targetScale: targetScale,
+            availableChords: widget.availableChords,
+          );
+    final selectedConverted = _selectedConverted(results);
+
+    return AlertDialog(
+      title: Text(context.t('Convert chords')),
+      content: SizedBox(
+        width: double.maxFinite,
+        height: 560,
+        child: widget.availableScales.length < 2
+            ? Center(child: Text(context.t('Add at least two scales')))
+            : Column(
+                children: [
+                  _ScaleDropdown(
+                    label: 'Source scale',
+                    value: sourceScale,
+                    values: widget.availableScales,
+                    onChanged: (value) {
+                      setState(() {
+                        _sourceScale = value;
+                        _targetScale = _resolveTargetScale(
+                          value,
+                          preferredScale: _targetScale,
+                        );
+                        _resetSelection();
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  _ScaleDropdown(
+                    label: 'Target scale',
+                    value: targetScale,
+                    values: targetScales,
+                    onChanged: (value) {
+                      setState(() {
+                        _targetScale = value;
+                        _resetSelection();
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  Expanded(
+                    child: results.isEmpty
+                        ? Center(
+                            child: Text(
+                              context.t('No supported chords to convert'),
+                            ),
+                          )
+                        : ListView.builder(
+                            itemCount: results.length,
+                            itemBuilder: (context, index) {
+                              final result = results[index];
+                              final converted = result.converted;
+                              return Card(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(8),
+                                  child: Row(
+                                    children: [
+                                      Checkbox(
+                                        value: _selectedResults[index] &&
+                                            converted != null,
+                                        onChanged: converted == null
+                                            ? null
+                                            : (checked) {
+                                                setState(() {
+                                                  _selectedResults[index] =
+                                                      checked ?? false;
+                                                });
+                                              },
+                                      ),
+                                      Expanded(
+                                        child: InkWell(
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                          onTap: converted == null
+                                              ? null
+                                              : () {
+                                                  setState(
+                                                    () => _selectedResults[
+                                                            index] =
+                                                        !_selectedResults[
+                                                            index],
+                                                  );
+                                                },
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              vertical: 4,
+                                            ),
+                                            child: _SongConversionResult(
+                                              result: result,
+                                              subtitle: _resultSubtitle(
+                                                context,
+                                                result,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      IconButton(
+                                        tooltip: context.t('Remove'),
+                                        onPressed: () => _removeResult(index),
+                                        icon: const Icon(Icons.close),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(context.t('Cancel')),
+        ),
+        FilledButton.icon(
+          onPressed: selectedConverted.isEmpty
+              ? null
+              : () => Navigator.of(context).pop(selectedConverted),
+          icon: const Icon(Icons.add),
+          label: Text(context.t('Save as new Chord Item')),
+        ),
+      ],
+    );
+  }
+
+  MusicalScale? _scaleFor(String? value) {
+    if (value == null) {
+      return null;
+    }
+    final normalized = value.trim().toLowerCase();
+    for (final scale in widget.availableScales) {
+      if (scale.displayName.toLowerCase() == normalized) {
+        return scale;
+      }
+    }
+    return null;
+  }
+
+  MusicalScale? _firstScale() {
+    return widget.availableScales.isEmpty ? null : widget.availableScales.first;
+  }
+
+  List<MusicalScale> _targetScalesFor(MusicalScale? sourceScale) {
+    if (sourceScale == null) {
+      return widget.availableScales;
+    }
+    final matches = widget.availableScales
+        .where((scale) => _sameType(scale.type, sourceScale.type))
+        .toList(growable: false);
+    return matches.isEmpty ? widget.availableScales : matches;
+  }
+
+  MusicalScale? _resolveTargetScale(
+    MusicalScale? sourceScale, {
+    MusicalScale? preferredScale,
+  }) {
+    final targetScales = _targetScalesFor(sourceScale);
+    final selectedScale = _targetScaleIn(targetScales, preferredScale);
+    if (selectedScale != null && selectedScale.id != sourceScale?.id) {
+      return selectedScale;
+    }
+    for (final scale in targetScales) {
+      if (scale.id != sourceScale?.id) {
+        return scale;
+      }
+    }
+    return targetScales.isEmpty ? null : targetScales.first;
+  }
+
+  MusicalScale? _targetScaleIn(
+    List<MusicalScale> scales,
+    MusicalScale? selectedScale,
+  ) {
+    if (selectedScale == null) {
+      return null;
+    }
+    for (final scale in scales) {
+      if (scale.id == selectedScale.id) {
+        return scale;
+      }
+    }
+    return null;
+  }
+
+  bool _sameType(String left, String right) {
+    return left.trim().toLowerCase() == right.trim().toLowerCase();
+  }
+
+  void _resetSelection() {
+    _selectedResults = List<bool>.filled(_sourceChords.length, true);
+  }
+
+  void _removeResult(int index) {
+    setState(() {
+      _sourceChords.removeAt(index);
+      _selectedResults.removeAt(index);
+    });
+  }
+
+  List<SongChordSelection> _selectedConverted(
+    List<ChordTranspositionResult> results,
+  ) {
+    return [
+      for (var i = 0; i < results.length; i++)
+        if (_selectedResults[i] && results[i].converted != null)
+          results[i].converted!,
+    ];
+  }
+
+  String _resultSubtitle(
+    BuildContext context,
+    ChordTranspositionResult result,
+  ) {
+    final converted = result.converted;
+    if (converted == null) {
+      final targetRoot = result.targetRoot;
+      if (targetRoot == null) {
+        return context.t('Could not calculate this chord');
+      }
+      return context.t(
+        'No matching {root} {type} chord in the library',
+        {'root': targetRoot, 'type': result.source.chord.type},
+      );
+    }
+    final keys = converted.keys;
+    if (result.usedRootFallback) {
+      return keys;
+    }
+    return keys;
+  }
+}
+
+class _SongConversionResult extends StatelessWidget {
+  const _SongConversionResult({
+    required this.result,
+    required this.subtitle,
+  });
+
+  final ChordTranspositionResult result;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final converted = result.converted;
+    final colors = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _SongConversionChordLine(
+          label: context.t('From'),
+          title: result.source.displayName,
+          keys: result.source.keys,
+          imagePath: result.source.imagePath,
+        ),
+        Padding(
+          padding:
+              const EdgeInsetsDirectional.only(start: 18, top: 2, bottom: 2),
+          child: Icon(Icons.arrow_downward, size: 18, color: colors.primary),
+        ),
+        _SongConversionChordLine(
+          label: context.t('To'),
+          title: converted?.displayName ?? context.t('Not found'),
+          keys: converted?.keys ?? subtitle,
+          imagePath: converted?.imagePath,
+          error: converted == null,
+        ),
+        if (result.usedRootFallback) ...[
+          const SizedBox(height: 4),
+          Text(
+            context.t('Inversion unavailable, using root'),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _SongConversionChordLine extends StatelessWidget {
+  const _SongConversionChordLine({
+    required this.label,
+    required this.title,
+    required this.keys,
+    this.imagePath,
+    this.error = false,
+  });
+
+  final String label;
+  final String title;
+  final String keys;
+  final String? imagePath;
+  final bool error;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Row(
+      children: [
+        TutorialThumbnail(
+          path: imagePath,
+          fallbackIcon: Icons.piano_outlined,
+          size: 36,
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+              ),
+              Text(
+                title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      color: error ? colors.error : null,
+                    ),
+              ),
+              Text(
+                keys,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: error ? colors.error : colors.onSurfaceVariant,
+                    ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ScaleDropdown extends StatelessWidget {
+  const _ScaleDropdown({
+    required this.label,
+    required this.value,
+    required this.values,
+    required this.onChanged,
+  });
+
+  final String label;
+  final MusicalScale? value;
+  final List<MusicalScale> values;
+  final ValueChanged<MusicalScale?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return DropdownButtonFormField<MusicalScale>(
+      initialValue: value,
+      decoration: InputDecoration(
+        labelText: context.t(label),
+        prefixIcon: const Icon(Icons.piano_outlined),
+      ),
+      items: [
+        for (final scale in values)
+          DropdownMenuItem(
+            value: scale,
+            child: Text(scale.displayName),
+          ),
+      ],
+      onChanged: onChanged,
+    );
   }
 }
 
@@ -1107,12 +1628,10 @@ class _SongChordItemDialogState extends State<_SongChordItemDialog> {
   }
 
   Future<void> _selectChords() async {
-    final result = await showDialog<List<SongChordSelection>>(
+    final result = await showChordSelectionDialog(
       context: context,
-      builder: (context) => _ChordSelectionDialog(
-        availableChords: widget.availableChords,
-        selectedChords: _chords,
-      ),
+      availableChords: widget.availableChords,
+      selectedChords: _chords,
     );
     if (result != null) {
       setState(() => _chords = result);
@@ -1245,198 +1764,6 @@ class _ScaleChordImportDialogState extends State<_ScaleChordImportDialog> {
         ),
       ],
     );
-  }
-}
-
-class _ChordSelectionDialog extends StatefulWidget {
-  const _ChordSelectionDialog({
-    required this.availableChords,
-    required this.selectedChords,
-  });
-
-  final List<ChordTutorial> availableChords;
-  final List<SongChordSelection> selectedChords;
-
-  @override
-  State<_ChordSelectionDialog> createState() => _ChordSelectionDialogState();
-}
-
-class _ChordSelectionDialogState extends State<_ChordSelectionDialog> {
-  late final List<SongChordSelection> _selected = [...widget.selectedChords];
-  var _query = '';
-  String? _typeFilter;
-
-  @override
-  Widget build(BuildContext context) {
-    final types = widget.availableChords
-        .map((chord) => chord.type)
-        .where((type) => type.trim().isNotEmpty)
-        .toSet()
-        .toList()
-      ..sort();
-    final query = _query.trim().toLowerCase();
-    final visible = widget.availableChords.where((chord) {
-      final matchesType = _typeFilter == null || chord.type == _typeFilter;
-      final text = '${chord.displayName} ${chord.keys}'.toLowerCase();
-      return matchesType && (query.isEmpty || text.contains(query));
-    }).toList();
-
-    return AlertDialog(
-      title: Text(context.t('Select chords')),
-      content: SizedBox(
-        width: double.maxFinite,
-        height: 520,
-        child: Column(
-          children: [
-            TextField(
-              decoration: InputDecoration(
-                labelText: context.t('Search chords'),
-                prefixIcon: const Icon(Icons.search),
-              ),
-              onChanged: (value) => setState(() => _query = value),
-            ),
-            const SizedBox(height: 8),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
-                      label: Text(context.t('All')),
-                      selected: _typeFilter == null,
-                      onSelected: (_) => setState(() => _typeFilter = null),
-                    ),
-                  ),
-                  for (final type in types)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text(context.t(type)),
-                        selected: _typeFilter == type,
-                        onSelected: (_) => setState(() => _typeFilter = type),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-            Expanded(
-              child: visible.isEmpty
-                  ? Center(child: Text(context.t('No matching items')))
-                  : ListView.builder(
-                      itemCount: visible.length,
-                      itemBuilder: (context, index) {
-                        final chord = visible[index];
-                        final selectedIndex = _selectedIndex(chord);
-                        final selected = selectedIndex >= 0
-                            ? _selected[selectedIndex]
-                            : null;
-                        return Card(
-                          margin: const EdgeInsets.symmetric(vertical: 4),
-                          child: Column(
-                            children: [
-                              CheckboxListTile(
-                                value: selectedIndex >= 0,
-                                secondary: TutorialThumbnail(
-                                  path: selected?.imagePath ?? chord.imagePath,
-                                  fallbackIcon: Icons.piano_outlined,
-                                ),
-                                title: Text(chord.displayName),
-                                subtitle: Text(
-                                  chord.keys,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                onChanged: (checked) {
-                                  setState(() {
-                                    if (checked ?? false) {
-                                      if (selectedIndex < 0) {
-                                        _selected.add(
-                                          SongChordSelection(chord: chord),
-                                        );
-                                      }
-                                    } else if (selectedIndex >= 0) {
-                                      _selected.removeAt(selectedIndex);
-                                    }
-                                  });
-                                },
-                              ),
-                              if (selectedIndex >= 0)
-                                Padding(
-                                  padding:
-                                      const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                                  child: DropdownButtonFormField<int?>(
-                                    initialValue: _validInversionIndex(
-                                      chord,
-                                      selected?.inversionIndex,
-                                    ),
-                                    decoration: InputDecoration(
-                                      labelText: context.t('Version'),
-                                    ),
-                                    items: [
-                                      DropdownMenuItem<int?>(
-                                        child: Text(context.t('Root')),
-                                      ),
-                                      for (var i = 0;
-                                          i < chord.inversions.length;
-                                          i++)
-                                        DropdownMenuItem<int?>(
-                                          value: i,
-                                          child: Text(
-                                            chord.inversions[i].name
-                                                    .trim()
-                                                    .isEmpty
-                                                ? context.t(
-                                                    'Inversion {index}',
-                                                    {'index': i + 1},
-                                                  )
-                                                : chord.inversions[i].name,
-                                          ),
-                                        ),
-                                    ],
-                                    onChanged: (value) {
-                                      setState(() {
-                                        _selected[selectedIndex] =
-                                            _selected[selectedIndex].copyWith(
-                                          inversionIndex: value,
-                                          clearInversion: value == null,
-                                        );
-                                      });
-                                    },
-                                  ),
-                                ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(context.t('Cancel')),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(_selected),
-          child: Text(context.t('Apply')),
-        ),
-      ],
-    );
-  }
-
-  int _selectedIndex(ChordTutorial chord) {
-    return _selected.indexWhere((selection) => selection.chord == chord);
-  }
-
-  int? _validInversionIndex(ChordTutorial chord, int? value) {
-    if (value == null || value < 0 || value >= chord.inversions.length) {
-      return null;
-    }
-    return value;
   }
 }
 
@@ -1617,22 +1944,29 @@ class _OptionalFields extends StatelessWidget {
     required this.myScale,
     required this.scaleValues,
     required this.originalStartingKey,
+    required this.tags,
+    required this.tagValues,
     required this.onOriginalScaleChanged,
     required this.onMyScaleChanged,
     required this.onOriginalStartingKeyChanged,
+    required this.onTagsChanged,
   });
 
   final String? originalScale;
   final String? myScale;
   final List<String> scaleValues;
   final String? originalStartingKey;
+  final List<Tag> tags;
+  final List<Tag> tagValues;
   final ValueChanged<String?> onOriginalScaleChanged;
   final ValueChanged<String?> onMyScaleChanged;
   final ValueChanged<String?> onOriginalStartingKeyChanged;
+  final ValueChanged<List<Tag>> onTagsChanged;
 
   @override
   Widget build(BuildContext context) {
     return ExpansionTile(
+      tilePadding: EdgeInsets.zero,
       leading: const Icon(Icons.more_horiz),
       title: Text(context.t('Optional Information')),
       childrenPadding: const EdgeInsets.fromLTRB(0, 0, 0, 8),
@@ -1656,6 +1990,17 @@ class _OptionalFields extends StatelessWidget {
           value: originalStartingKey,
           values: MusicKeys.values,
           onChanged: onOriginalStartingKeyChanged,
+        ),
+        const SizedBox(height: 12),
+        _MultiSelectField<Tag>(
+          label: 'Tags',
+          icon: Icons.sell_outlined,
+          values: tagValues,
+          selectedValues: tags,
+          valueLabel: (tag) => tag.name,
+          emptyLabel: 'No tags selected',
+          dialogTitle: 'Select tags',
+          onChanged: onTagsChanged,
         ),
       ],
     );
@@ -1710,6 +2055,7 @@ class _RhythmItemEditor extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ExpansionTile(
+      tilePadding: EdgeInsets.zero,
       leading: const Icon(Icons.timer_outlined),
       title: Text(context.t('Rhythm Items')),
       childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),

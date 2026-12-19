@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../core/constants/media_types.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../domain/entities/media_item.dart';
 import '../providers/audio_player_provider.dart';
+import '../widgets/media_download_button.dart';
 import '../widgets/tutorial_media.dart';
 import 'media_trimmer_screen.dart';
 
@@ -65,6 +67,13 @@ class _FullscreenImageScreenState extends State<FullscreenImageScreen> {
       appBar: AppBar(
         title: Text(current.title),
         actions: [
+          MediaDownloadButton(
+            media: MediaItem(
+              mediaType: MediaType.chordImage,
+              localPath: current.path,
+              title: current.title,
+            ),
+          ),
           if (_items.length > 1)
             Center(
               child: Padding(
@@ -220,6 +229,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
       appBar: AppBar(
         title: Text(widget.media.title),
         actions: [
+          MediaDownloadButton(media: widget.media),
           IconButton(
             tooltip: context.t('Trim media'),
             onPressed: controller == null || !controller.value.isInitialized
@@ -409,6 +419,7 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
       appBar: AppBar(
         title: Text(media.title),
         actions: [
+          MediaDownloadButton(media: media),
           IconButton(
             tooltip: context.t('Trim media'),
             onPressed: audio.duration <= Duration.zero

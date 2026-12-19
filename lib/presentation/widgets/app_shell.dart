@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/localization/app_localizations.dart';
+import '../screens/chord_converter_screen.dart';
 import '../screens/favorites_screen.dart';
 import '../screens/home_screen.dart';
 import '../screens/lyrics_library_screen.dart';
@@ -65,18 +66,24 @@ class _AppShellState extends State<AppShell> {
     ),
     _MoreDestination(
       index: 6,
+      label: 'Chord Converter',
+      icon: Icons.compare_arrows,
+      selectedIcon: Icons.compare_arrows,
+    ),
+    _MoreDestination(
+      index: 7,
       label: 'Piano Tutorials',
       icon: Icons.school_outlined,
       selectedIcon: Icons.school,
     ),
     _MoreDestination(
-      index: 7,
+      index: 8,
       label: 'Manage',
       icon: Icons.category_outlined,
       selectedIcon: Icons.category,
     ),
     _MoreDestination(
-      index: 8,
+      index: 9,
       label: 'Settings',
       icon: Icons.settings_outlined,
       selectedIcon: Icons.settings,
@@ -101,6 +108,7 @@ class _AppShellState extends State<AppShell> {
       ),
       const NotesScreen(),
       const LyricsLibraryScreen(),
+      const ChordConverterScreen(),
       const PianoTutorialsScreen(),
       const TagManagementScreen(),
       const SettingsScreen(),

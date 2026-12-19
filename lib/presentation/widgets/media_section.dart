@@ -7,6 +7,7 @@ import '../../core/localization/app_localizations.dart';
 import '../../domain/entities/media_item.dart';
 import '../../services/link_service.dart';
 import '../screens/media_viewer_screen.dart';
+import 'media_download_button.dart';
 
 class MediaSection extends StatelessWidget {
   const MediaSection({required this.media, required this.type, super.key});
@@ -59,26 +60,47 @@ class _ImageGrid extends StatelessWidget {
       itemBuilder: (context, index) {
         final item = items[index];
         final path = item.localPath;
-        return InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: () => _openImage(context, item),
-          child: Ink(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(8),
-              color: Theme.of(context).colorScheme.surfaceContainerHighest,
-            ),
-            child: path == null || path.trim().isEmpty
-                ? const Icon(Icons.link)
-                : ClipRRect(
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => _openImage(context, item),
+                child: Ink(
+                  decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(8),
-                    child: Image.file(
-                      File(path),
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, __, ___) =>
-                          const Icon(Icons.broken_image_outlined),
-                    ),
+                    color:
+                        Theme.of(context).colorScheme.surfaceContainerHighest,
                   ),
-          ),
+                  child: path == null || path.trim().isEmpty
+                      ? const Icon(Icons.link)
+                      : ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: Image.file(
+                            File(path),
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, __, ___) =>
+                                const Icon(Icons.broken_image_outlined),
+                          ),
+                        ),
+                ),
+              ),
+            ),
+            PositionedDirectional(
+              top: 4,
+              end: 4,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Theme.of(context)
+                      .colorScheme
+                      .surface
+                      .withValues(alpha: 0.9),
+                  shape: BoxShape.circle,
+                ),
+                child: MediaDownloadButton(media: item),
+              ),
+            ),
+          ],
         );
       },
     );
@@ -148,7 +170,13 @@ class _VideoTile extends StatelessWidget {
       subtitle: Text(
         media.isExternal ? context.t('External link') : media.localPath ?? '',
       ),
-      trailing: const Icon(Icons.chevron_right),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          MediaDownloadButton(media: media),
+          const Icon(Icons.chevron_right),
+        ],
+      ),
       onTap: () => _open(context),
     );
   }
@@ -187,7 +215,13 @@ class _AudioTileState extends State<_AudioTile> {
             ? context.t('External link')
             : widget.media.localPath ?? '',
       ),
-      trailing: const Icon(Icons.chevron_right),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          MediaDownloadButton(media: widget.media),
+          const Icon(Icons.chevron_right),
+        ],
+      ),
       onTap: _open,
     );
   }
