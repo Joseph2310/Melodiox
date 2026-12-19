@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import '../../domain/entities/playlist_sort.dart';
+
 enum AppLanguage {
   english,
   arabic;
@@ -213,6 +215,7 @@ class SettingsProvider extends ChangeNotifier {
   static const _incompleteSongCardStyleKey = 'incompleteSongCardStyle';
   static const _incompleteSongCardColorKey = 'incompleteSongCardColor';
   static const _lyricsFontSizeKey = 'lyricsFontSize';
+  static const _playlistSortKey = 'playlistSort';
   static const _defaultSongCardFields = [
     SongCardField.myKey,
     SongCardField.transpose,
@@ -245,6 +248,7 @@ class SettingsProvider extends ChangeNotifier {
   IncompleteSongCardColor _incompleteSongCardColor =
       IncompleteSongCardColor.amber;
   double _lyricsFontSize = 28;
+  PlaylistSort _playlistSort = PlaylistSort.defaultSort;
 
   ThemeMode get themeMode => _themeMode;
   bool get keepScreenAwake => _keepScreenAwake;
@@ -260,6 +264,7 @@ class SettingsProvider extends ChangeNotifier {
   IncompleteSongCardColor get incompleteSongCardColor =>
       _incompleteSongCardColor;
   double get lyricsFontSize => _lyricsFontSize;
+  PlaylistSort get playlistSort => _playlistSort;
 
   Future<void> load() async {
     final preferences = await SharedPreferences.getInstance();
@@ -289,6 +294,9 @@ class SettingsProvider extends ChangeNotifier {
     _lyricsFontSize = _lyricsFontSizeFromStorage(
       preferences.getDouble(_lyricsFontSizeKey),
     );
+    _playlistSort = PlaylistSort.fromStorage(
+      preferences.getString(_playlistSortKey),
+    );
     unawaited(_applyKeepScreenAwake());
     notifyListeners();
   }
@@ -306,6 +314,13 @@ class SettingsProvider extends ChangeNotifier {
     final preferences = await SharedPreferences.getInstance();
     await preferences.setBool(_keepScreenAwakeKey, value);
     await _applyKeepScreenAwake();
+  }
+
+  Future<void> setPlaylistSort(PlaylistSort value) async {
+    _playlistSort = value;
+    notifyListeners();
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setString(_playlistSortKey, value.storageValue);
   }
 
   Future<void> setLanguage(AppLanguage value) async {

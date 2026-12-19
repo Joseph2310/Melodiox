@@ -629,4 +629,7 @@ const _arabic = <String, String>{
       'اسمح لتطبيق Melodiox بتثبيت التطبيقات من الشاشة التي فُتحت، ثم ارجع واضغط تثبيت.',
   'Install': 'تثبيت',
   'Update install failed': 'فشل تثبيت التحديث',
+  'Name (A–Z)': 'الاسم (أ–ي)',
+  'Name (Z–A)': 'الاسم (ي–أ)',
+  'Most songs': 'الأكثر ترانيم',
 };

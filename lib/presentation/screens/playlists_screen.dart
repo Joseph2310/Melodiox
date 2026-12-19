@@ -5,6 +5,7 @@ import '../../core/localization/app_localizations.dart';
 import '../../core/widgets/confirm_dialog.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../domain/entities/playlist.dart';
+import '../../domain/entities/playlist_sort.dart';
 import '../../domain/entities/song.dart';
 import '../providers/library_provider.dart';
 import '../providers/settings_provider.dart';
@@ -16,13 +17,29 @@ class PlaylistsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Consumer<LibraryProvider>(
-      builder: (context, library, _) {
+    return Consumer2<LibraryProvider, SettingsProvider>(
+      builder: (context, library, settings, _) {
+        final sort = settings.playlistSort;
+        final playlists = sort.apply(library.playlists);
         return Scaffold(
           appBar: AppBar(
             leading: ShellBackButton.leading(context),
             title: Text(context.t('Playlists')),
             actions: [
+              PopupMenuButton<PlaylistSort>(
+                tooltip: context.t('Sort'),
+                icon: const Icon(Icons.sort),
+                initialValue: sort,
+                onSelected: settings.setPlaylistSort,
+                itemBuilder: (context) => [
+                  for (final option in PlaylistSort.values)
+                    CheckedPopupMenuItem(
+                      value: option,
+                      checked: option == sort,
+                      child: Text(context.t(option.label)),
+                    ),
+                ],
+              ),
               IconButton(
                 tooltip: context.t('Add playlist'),
                 onPressed: () => _editPlaylist(context, library),
@@ -42,11 +59,14 @@ class PlaylistsScreen extends StatelessWidget {
                 )
               : ListView.separated(
                   padding: const EdgeInsets.all(16),
-                  itemCount: library.playlists.length,
+                  itemCount: playlists.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 10),
                   itemBuilder: (context, index) {
-                    final playlist = library.playlists[index];
-                    return _PlaylistCard(playlist: playlist);
+                    final playlist = playlists[index];
+                    return _PlaylistCard(
+                      key: ValueKey(playlist.id),
+                      playlist: playlist,
+                    );
                   },
                 ),
         );
@@ -113,7 +133,7 @@ class PlaylistsScreen extends StatelessWidget {
 }
 
 class _PlaylistCard extends StatelessWidget {
-  const _PlaylistCard({required this.playlist});
+  const _PlaylistCard({required this.playlist, super.key});
 
   final Playlist playlist;
 
