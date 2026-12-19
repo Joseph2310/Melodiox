@@ -4,7 +4,10 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../../core/localization/app_localizations.dart';
+import '../../services/backup_file_saver.dart';
 import '../../services/update_service.dart';
+
+enum _UpdateChoice { later, save, update }
 
 /// Checks GitHub for a newer release and offers it. Shared by the silent
 /// launch check in AppShell and the "Check for updates" tile in Settings.
@@ -42,17 +45,22 @@ Future<void> checkAndPresentUpdate(
     return;
   }
 
-  final accepted = await showDialog<bool>(
+  final choice = await showDialog<_UpdateChoice>(
     context: context,
     builder: (context) => _UpdateAvailableDialog(update: update!),
   );
   if (!context.mounted) {
     return;
   }
-  if (accepted == true) {
-    await _downloadAndInstall(context, updateService, update);
-  } else if (!manual) {
-    unawaited(updateService.markDismissed(update.buildNumber));
+  switch (choice) {
+    case _UpdateChoice.update:
+      await _downloadAndInstall(context, updateService, update);
+    case _UpdateChoice.save:
+      await _downloadAndSave(context, updateService, update);
+    case _UpdateChoice.later || null:
+      if (!manual) {
+        unawaited(updateService.markDismissed(update.buildNumber));
+      }
   }
 }
 
@@ -94,11 +102,15 @@ class _UpdateAvailableDialog extends StatelessWidget {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
+          onPressed: () => Navigator.of(context).pop(_UpdateChoice.later),
           child: Text(context.t('Later')),
         ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(_UpdateChoice.save),
+          child: Text(context.t('Save APK')),
+        ),
         FilledButton(
-          onPressed: () => Navigator.of(context).pop(true),
+          onPressed: () => Navigator.of(context).pop(_UpdateChoice.update),
           child: Text(context.t('Update')),
         ),
       ],
@@ -116,6 +128,65 @@ Future<void> _downloadAndInstall(
     return;
   }
   await _install(context, updateService, file);
+}
+
+/// Downloads the APK, lets the user pick where to keep a copy (Downloads,
+/// Google Drive, a USB drive, ...), then offers to install it. The copy is
+/// streamed from the downloaded file, so it never has to fit in memory.
+Future<void> _downloadAndSave(
+  BuildContext context,
+  UpdateService updateService,
+  AppUpdate update,
+) async {
+  final file = await _downloadWithProgress(context, updateService, update);
+  if (file == null || !context.mounted) {
+    return;
+  }
+
+  final String? savedTo;
+  try {
+    savedTo = await const BackupFileSaver().save(
+      source: file,
+      fileName: 'melodiox-${update.version}+${update.buildNumber}.apk',
+      mimeType: 'application/vnd.android.package-archive',
+      extension: 'apk',
+      dialogTitle: context.t('Save APK'),
+    );
+  } on Object catch (error) {
+    if (context.mounted) {
+      _showSnack(context, '${context.t('Save failed')}: $error');
+    }
+    return;
+  }
+  if (!context.mounted) {
+    return;
+  }
+  if (savedTo == null) {
+    _showSnack(context, context.t('Save cancelled'));
+    return;
+  }
+
+  final installNow = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      icon: const Icon(Icons.download_done),
+      title: Text(context.t('Update saved')),
+      content: Text(context.t('The APK was saved. Install it now?')),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: Text(context.t('Not now')),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          child: Text(context.t('Install')),
+        ),
+      ],
+    ),
+  );
+  if (installNow == true && context.mounted) {
+    await _install(context, updateService, file);
+  }
 }
 
 Future<File?> _downloadWithProgress(

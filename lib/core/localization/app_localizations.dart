@@ -632,4 +632,9 @@ const _arabic = <String, String>{
   'Name (A–Z)': 'الاسم (أ–ي)',
   'Name (Z–A)': 'الاسم (ي–أ)',
   'Most songs': 'الأكثر ترانيم',
+  'Save APK': 'حفظ ملف APK',
+  'Save cancelled': 'تم إلغاء الحفظ',
+  'Update saved': 'تم حفظ التحديث',
+  'The APK was saved. Install it now?': 'تم حفظ ملف APK. هل تريد تثبيته الآن؟',
+  'Not now': 'ليس الآن',
 };
