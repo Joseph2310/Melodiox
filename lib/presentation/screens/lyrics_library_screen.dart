@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
 import '../../core/localization/app_localizations.dart';
@@ -13,6 +13,7 @@ import '../../core/widgets/confirm_dialog.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../domain/entities/lyrics_library_entry.dart';
 import '../../domain/repositories/lyrics_library_repository.dart';
+import '../../services/backup_file_saver.dart';
 import '../../services/backup_service.dart';
 import '../providers/settings_provider.dart';
 import '../widgets/shell_navigation_scope.dart';
@@ -707,15 +708,25 @@ class _LyricsLibraryScreenState extends State<LyricsLibraryScreen> {
       if (!mounted) {
         return;
       }
-      final path = await FilePicker.saveFile(
-        dialogTitle: target == BackupStorageTarget.drive
-            ? context.t('Export lyrics library to Drive')
-            : context.t('Export lyrics library'),
-        fileName: 'melodiox_lyrics_library_$timestamp.json',
-        type: FileType.custom,
-        allowedExtensions: const ['json'],
-        bytes: Uint8List.fromList(utf8.encode(json)),
-      );
+      final dialogTitle = target == BackupStorageTarget.drive
+          ? context.t('Export lyrics library to Drive')
+          : context.t('Export lyrics library');
+      final fileName = 'melodiox_lyrics_library_$timestamp.json';
+      final staging = await BackupFileSaver.createStagingDirectory();
+      String? path;
+      try {
+        final file = File(p.join(staging.path, fileName));
+        await file.writeAsString(json, flush: true);
+        path = await const BackupFileSaver().save(
+          source: file,
+          fileName: fileName,
+          mimeType: 'application/json',
+          extension: 'json',
+          dialogTitle: dialogTitle,
+        );
+      } finally {
+        await BackupFileSaver.deleteQuietly(staging);
+      }
       if (mounted) {
         _showSnack(
           context,

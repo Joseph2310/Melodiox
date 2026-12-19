@@ -1,10 +1,15 @@
 package com.personalhymns.personal_hymns_library
 
+import android.app.Activity
+import android.content.Intent
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.media.MediaMuxer.OutputFormat
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.util.Log
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.plugin.common.MethodChannel
@@ -16,8 +21,25 @@ import kotlin.concurrent.thread
 import kotlin.math.max
 
 class MainActivity : FlutterActivity() {
+    private var pendingSave: PendingSave? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "melodiox/backup_files",
+        ).setMethodCallHandler { call, result ->
+            if (call.method != "saveFile") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            startSaveFile(
+                sourcePath = call.argument<String>("sourcePath"),
+                fileName = call.argument<String>("fileName"),
+                mimeType = call.argument<String>("mimeType"),
+                result = result,
+            )
+        }
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "melodiox/media_trimmer",
@@ -56,6 +78,109 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+    }
+
+    private fun startSaveFile(
+        sourcePath: String?,
+        fileName: String?,
+        mimeType: String?,
+        result: MethodChannel.Result,
+    ) {
+        if (pendingSave != null) {
+            result.error("ALREADY_ACTIVE", "A save is already in progress.", null)
+            return
+        }
+        if (sourcePath.isNullOrBlank() || fileName.isNullOrBlank()) {
+            result.error("INVALID_ARGUMENTS", "Missing file to save.", null)
+            return
+        }
+        if (!File(sourcePath).isFile) {
+            result.error("SOURCE_MISSING", "The file to save was not found.", null)
+            return
+        }
+
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = mimeType ?: "application/octet-stream"
+            putExtra(Intent.EXTRA_TITLE, fileName)
+        }
+        pendingSave = PendingSave(sourcePath, result)
+        try {
+            startActivityForResult(intent, SAVE_FILE_REQUEST_CODE)
+        } catch (error: Throwable) {
+            pendingSave = null
+            result.error(
+                "NO_SAVE_SCREEN",
+                error.message ?: "No app can handle saving files.",
+                null,
+            )
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != SAVE_FILE_REQUEST_CODE) {
+            super.onActivityResult(requestCode, resultCode, data)
+            return
+        }
+        val save = pendingSave ?: return
+        pendingSave = null
+
+        val destination = data?.data
+        if (resultCode != Activity.RESULT_OK || destination == null) {
+            save.result.success(null)
+            return
+        }
+
+        // Stream the file off the UI thread and report every failure to Dart
+        // instead of letting it crash the app.
+        thread(name = "MelodioxBackupSave") {
+            try {
+                copyFileToUri(File(save.sourcePath), destination)
+                runOnUiThread { save.result.success(destination.toString()) }
+            } catch (error: Throwable) {
+                Log.e(TAG, "Saving backup failed", error)
+                deletePartialDocument(destination)
+                runOnUiThread {
+                    save.result.error(
+                        "SAVE_FAILED",
+                        error.message ?: error.javaClass.simpleName,
+                        null,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun copyFileToUri(source: File, destination: Uri) {
+        // "wt" truncates existing content; some providers only accept "w".
+        val output = try {
+            contentResolver.openOutputStream(destination, "wt")
+        } catch (_: Exception) {
+            null
+        } ?: contentResolver.openOutputStream(destination, "w")
+            ?: throw IllegalStateException("Could not open the selected location.")
+
+        output.use { out ->
+            FileInputStream(source).use { input ->
+                input.copyTo(out, COPY_BUFFER_SIZE)
+            }
+            out.flush()
+        }
+    }
+
+    private fun deletePartialDocument(uri: Uri) {
+        try {
+            DocumentsContract.deleteDocument(contentResolver, uri)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private class PendingSave(val sourcePath: String, val result: MethodChannel.Result)
+
+    private companion object {
+        const val TAG = "MelodioxBackup"
+        const val SAVE_FILE_REQUEST_CODE = 0x4D42
+        const val COPY_BUFFER_SIZE = 256 * 1024
     }
 }
 

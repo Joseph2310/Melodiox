@@ -1,25 +1,36 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:archive/archive.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../data/database/database_provider.dart';
 import '../data/database/database_schema.dart';
+import 'backup_file_saver.dart';
 
 enum BackupStorageTarget { local, drive }
 
 class BackupService {
-  BackupService(this._databaseProvider);
+  BackupService(
+    this._databaseProvider, {
+    BackupFileSaver fileSaver = const BackupFileSaver(),
+  }) : _fileSaver = fileSaver;
 
   final DatabaseProvider _databaseProvider;
+  final BackupFileSaver _fileSaver;
 
   static const _mediaRootName = 'melodiox_media';
   static const _databaseArchivePath = 'database/${DatabaseSchema.databaseName}';
 
+  /// Exports a copy of the database.
+  ///
+  /// The database is copied to a temporary file and streamed to the chosen
+  /// location, so its size never has to fit in memory.
   Future<String?> exportDatabase({
     BackupStorageTarget target = BackupStorageTarget.local,
   }) async {
@@ -29,17 +40,20 @@ class BackupService {
       return null;
     }
 
-    final timestamp = DateTime.now()
-        .toIso8601String()
-        .replaceAll(':', '-')
-        .replaceAll('.', '-');
-    return FilePicker.saveFile(
-      dialogTitle: _saveDialogTitle('Database backup', target),
-      fileName: 'melodiox_backup_$timestamp.db',
-      type: FileType.custom,
-      allowedExtensions: const ['db'],
-      bytes: await source.readAsBytes(),
-    );
+    final fileName = 'melodiox_backup_${_timestamp()}.db';
+    final staging = await BackupFileSaver.createStagingDirectory();
+    try {
+      final snapshot = await source.copy(path.join(staging.path, fileName));
+      return await _fileSaver.save(
+        source: snapshot,
+        fileName: fileName,
+        mimeType: 'application/octet-stream',
+        extension: 'db',
+        dialogTitle: _saveDialogTitle('Database backup', target),
+      );
+    } finally {
+      await BackupFileSaver.deleteQuietly(staging);
+    }
   }
 
   Future<String?> restoreDatabase({
@@ -62,6 +76,12 @@ class BackupService {
     return destination.path;
   }
 
+  /// Exports the database plus every media file as one zip.
+  ///
+  /// The zip is written to a temporary file in a background isolate, one file
+  /// at a time, then streamed to the chosen location. Media files are stored
+  /// without recompression (they are already compressed formats), which keeps
+  /// memory use flat however large the media library is.
   Future<String?> exportFullBackup({
     BackupStorageTarget target = BackupStorageTarget.local,
   }) async {
@@ -71,43 +91,27 @@ class BackupService {
       return null;
     }
 
-    final archive = Archive();
-    archive.addFile(
-      ArchiveFile.bytes(
-        _databaseArchivePath,
-        await databaseFile.readAsBytes(),
-      ),
-    );
+    final fileName = 'melodiox_full_backup_${_timestamp()}.zip';
+    final staging = await BackupFileSaver.createStagingDirectory();
+    try {
+      final snapshot = await databaseFile.copy(
+        path.join(staging.path, DatabaseSchema.databaseName),
+      );
+      final zipPath = path.join(staging.path, fileName);
+      final mediaRoot = await mediaRootDirectory();
+      await _runWriteFullBackupZip(zipPath, snapshot.path, mediaRoot.path);
+      await snapshot.delete();
 
-    final mediaRoot = await mediaRootDirectory();
-    if (await mediaRoot.exists()) {
-      await for (final entity in mediaRoot.list(recursive: true)) {
-        if (entity is! File) {
-          continue;
-        }
-        final relativePath = path.relative(entity.path, from: mediaRoot.path);
-        final archivePath = path.posix.joinAll([
-          _mediaRootName,
-          ...path.split(relativePath),
-        ]);
-        archive.addFile(
-          ArchiveFile.bytes(archivePath, await entity.readAsBytes()),
-        );
-      }
+      return await _fileSaver.save(
+        source: File(zipPath),
+        fileName: fileName,
+        mimeType: 'application/zip',
+        extension: 'zip',
+        dialogTitle: _saveDialogTitle('Full backup', target),
+      );
+    } finally {
+      await BackupFileSaver.deleteQuietly(staging);
     }
-
-    final timestamp = DateTime.now()
-        .toIso8601String()
-        .replaceAll(':', '-')
-        .replaceAll('.', '-');
-    final bytes = ZipEncoder().encodeBytes(archive);
-    return FilePicker.saveFile(
-      dialogTitle: _saveDialogTitle('Full backup', target),
-      fileName: 'melodiox_full_backup_$timestamp.zip',
-      type: FileType.custom,
-      allowedExtensions: const ['zip'],
-      bytes: bytes,
-    );
   }
 
   Future<String?> restoreFullBackup({
@@ -123,46 +127,24 @@ class BackupService {
       return null;
     }
 
-    final backupFile = File(selectedPath);
-    final archive = ZipDecoder().decodeBytes(await backupFile.readAsBytes());
-    final databaseEntry = _databaseEntry(archive);
-    if (databaseEntry == null) {
+    final databaseEntryName = await _runFindDatabaseEntry(selectedPath);
+    if (databaseEntryName == null) {
       throw const FormatException('Full backup does not contain a database.');
     }
 
-    await _databaseProvider.close();
-
-    final databaseDestination = File(await _databaseProvider.databasePath);
-    await databaseDestination.parent.create(recursive: true);
-    await databaseDestination.writeAsBytes(databaseEntry.content);
-
+    final databasePath = await _databaseProvider.databasePath;
     final mediaRoot = await mediaRootDirectory();
-    if (await mediaRoot.exists()) {
-      await mediaRoot.delete(recursive: true);
-    }
-    await mediaRoot.create(recursive: true);
 
-    for (final entry in archive.files) {
-      if (!entry.isFile) {
-        continue;
-      }
-      final archivePath = _safeArchivePath(entry.name);
-      if (archivePath == null || !archivePath.startsWith('$_mediaRootName/')) {
-        continue;
-      }
-      final relativePath = archivePath.substring(_mediaRootName.length + 1);
-      if (relativePath.trim().isEmpty) {
-        continue;
-      }
-      final destination = File(
-        path.joinAll([mediaRoot.path, ...relativePath.split('/')]),
-      );
-      await destination.parent.create(recursive: true);
-      await destination.writeAsBytes(entry.content);
-    }
+    await _databaseProvider.close();
+    await _runExtractFullBackup(
+      selectedPath,
+      databaseEntryName,
+      databasePath,
+      mediaRoot.path,
+    );
 
     await _repairMediaPaths();
-    return databaseDestination.path;
+    return databasePath;
   }
 
   Future<String> defaultExportDirectory() async {
@@ -180,7 +162,163 @@ class BackupService {
     await db.rawQuery('PRAGMA wal_checkpoint(FULL)');
   }
 
-  ArchiveFile? _databaseEntry(Archive archive) {
+  static String _timestamp() => DateTime.now()
+      .toIso8601String()
+      .replaceAll(':', '-')
+      .replaceAll('.', '-');
+
+  // Each isolate entry point is built in a static method that only captures
+  // its String arguments, so nothing unsendable is copied to the isolate.
+  static Future<void> _runWriteFullBackupZip(
+    String zipPath,
+    String databasePath,
+    String mediaRootPath,
+  ) {
+    return Isolate.run(
+      () => writeFullBackupZip(zipPath, databasePath, mediaRootPath),
+    );
+  }
+
+  static Future<String?> _runFindDatabaseEntry(String zipPath) {
+    return Isolate.run(() => findDatabaseEntry(zipPath));
+  }
+
+  static Future<void> _runExtractFullBackup(
+    String zipPath,
+    String databaseEntryName,
+    String databasePath,
+    String mediaRootPath,
+  ) {
+    return Isolate.run(
+      () => extractFullBackup(
+        zipPath,
+        databaseEntryName,
+        databasePath,
+        mediaRootPath,
+      ),
+    );
+  }
+
+  @visibleForTesting
+  static void writeFullBackupZip(
+    String zipPath,
+    String databasePath,
+    String mediaRootPath,
+  ) {
+    final output = OutputFileStream(zipPath);
+    final encoder = ZipEncoder()..startEncode(output, level: 6);
+    try {
+      _addFileToZip(
+        encoder,
+        File(databasePath),
+        _databaseArchivePath,
+        CompressionType.deflate,
+      );
+
+      final mediaRoot = Directory(mediaRootPath);
+      if (mediaRoot.existsSync()) {
+        for (final entity
+            in mediaRoot.listSync(recursive: true, followLinks: false)) {
+          if (entity is! File) {
+            continue;
+          }
+          final relativePath = path.relative(entity.path, from: mediaRootPath);
+          final archivePath = path.posix.joinAll([
+            _mediaRootName,
+            ...path.split(relativePath),
+          ]);
+          _addFileToZip(encoder, entity, archivePath, CompressionType.none);
+        }
+      }
+      encoder.endEncode();
+    } finally {
+      output.closeSync();
+    }
+  }
+
+  static void _addFileToZip(
+    ZipEncoder encoder,
+    File file,
+    String archivePath,
+    CompressionType compression,
+  ) {
+    final archiveFile = ArchiveFile.stream(archivePath, InputFileStream(file.path))
+      ..compression = compression
+      ..lastModTime = file.lastModifiedSync().millisecondsSinceEpoch ~/ 1000;
+    // add() streams the file in chunks and closes its input afterwards.
+    encoder.add(archiveFile);
+  }
+
+  @visibleForTesting
+  static String? findDatabaseEntry(String zipPath) {
+    final input = InputFileStream(zipPath);
+    try {
+      final archive = ZipDecoder().decodeStream(input);
+      return _databaseEntry(archive)?.name;
+    } finally {
+      input.closeSync();
+    }
+  }
+
+  @visibleForTesting
+  static void extractFullBackup(
+    String zipPath,
+    String databaseEntryName,
+    String databasePath,
+    String mediaRootPath,
+  ) {
+    final input = InputFileStream(zipPath);
+    try {
+      final archive = ZipDecoder().decodeStream(input);
+      final databaseEntry = archive.files.firstWhere(
+        (entry) => entry.name == databaseEntryName,
+      );
+
+      final databaseDestination = File(databasePath);
+      databaseDestination.parent.createSync(recursive: true);
+      _writeEntryToFile(databaseEntry, databaseDestination.path);
+
+      final mediaRoot = Directory(mediaRootPath);
+      if (mediaRoot.existsSync()) {
+        mediaRoot.deleteSync(recursive: true);
+      }
+      mediaRoot.createSync(recursive: true);
+
+      for (final entry in archive.files) {
+        if (!entry.isFile) {
+          continue;
+        }
+        final archivePath = _safeArchivePath(entry.name);
+        if (archivePath == null ||
+            !archivePath.startsWith('$_mediaRootName/')) {
+          continue;
+        }
+        final relativePath = archivePath.substring(_mediaRootName.length + 1);
+        if (relativePath.trim().isEmpty) {
+          continue;
+        }
+        final destination = File(
+          path.joinAll([mediaRootPath, ...relativePath.split('/')]),
+        );
+        destination.parent.createSync(recursive: true);
+        _writeEntryToFile(entry, destination.path);
+      }
+    } finally {
+      input.closeSync();
+    }
+  }
+
+  static void _writeEntryToFile(ArchiveFile entry, String destinationPath) {
+    final output = OutputFileStream(destinationPath);
+    try {
+      // Decompresses straight into the file instead of into memory.
+      entry.writeContent(output);
+    } finally {
+      output.closeSync();
+    }
+  }
+
+  static ArchiveFile? _databaseEntry(Archive archive) {
     for (final entry in archive.files) {
       final archivePath = _safeArchivePath(entry.name);
       if (entry.isFile && archivePath == _databaseArchivePath) {
@@ -199,7 +337,7 @@ class BackupService {
     return null;
   }
 
-  String? _safeArchivePath(String value) {
+  static String? _safeArchivePath(String value) {
     final normalized = path.posix.normalize(value.replaceAll('\\', '/'));
     if (normalized == '.' ||
         normalized == '..' ||
