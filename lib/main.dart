@@ -17,6 +17,7 @@ import 'presentation/providers/library_provider.dart';
 import 'presentation/providers/audio_player_provider.dart';
 import 'presentation/providers/settings_provider.dart';
 import 'services/backup_service.dart';
+import 'services/update_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -47,6 +48,10 @@ Future<void> main() async {
           value: lyricsLibraryRepository,
         ),
         Provider<BackupService>(create: (_) => BackupService(databaseProvider)),
+        Provider<UpdateService>(
+          create: (_) => UpdateService(),
+          dispose: (_, service) => service.dispose(),
+        ),
         ChangeNotifierProvider(create: (_) => AudioPlayerProvider()),
         ChangeNotifierProvider(
           create: (_) => LibraryProvider(

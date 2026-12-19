@@ -7,12 +7,13 @@ import '../../domain/entities/song.dart';
 import '../../services/backup_service.dart';
 import '../../services/link_service.dart';
 import '../../services/song_export_service.dart';
+import '../../services/update_service.dart';
 import '../providers/library_provider.dart';
 import '../providers/settings_provider.dart';
 import '../widgets/shell_navigation_scope.dart';
+import '../widgets/update_flow.dart';
 
 const _appName = 'Melodiox';
-const _appVersion = '1';
 const _developerName = 'Joseph Ashraf';
 const _developerEmail = 'joseph.ashraf2310@gmail.com';
 
@@ -123,6 +124,13 @@ class SettingsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 24),
           Text(
+            context.t('Updates'),
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 8),
+          const Card(child: _CheckForUpdatesTile()),
+          const SizedBox(height: 24),
+          Text(
             context.t('About'),
             style: Theme.of(context).textTheme.titleMedium,
           ),
@@ -142,7 +150,7 @@ class SettingsScreen extends StatelessWidget {
                 ListTile(
                   leading: const Icon(Icons.verified_outlined),
                   title: Text(context.t('Version')),
-                  subtitle: const Text(_appVersion),
+                  subtitle: const _InstalledVersionText(),
                 ),
                 const Divider(height: 1),
                 ListTile(
@@ -186,11 +194,15 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
-  void _showAppAbout(BuildContext context) {
+  Future<void> _showAppAbout(BuildContext context) async {
+    final info = await context.read<UpdateService>().installedVersion();
+    if (!context.mounted) {
+      return;
+    }
     showAboutDialog(
       context: context,
       applicationName: _appName,
-      applicationVersion: _appVersion,
+      applicationVersion: '${info.version} (${info.buildNumber})',
       children: [
         Text(context.t('Personal song and piano tutorial library.')),
         const SizedBox(height: 12),
@@ -523,6 +535,64 @@ class _LyricsDisplaySection extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _CheckForUpdatesTile extends StatefulWidget {
+  const _CheckForUpdatesTile();
+
+  @override
+  State<_CheckForUpdatesTile> createState() => _CheckForUpdatesTileState();
+}
+
+class _CheckForUpdatesTileState extends State<_CheckForUpdatesTile> {
+  var _checking = false;
+
+  Future<void> _check() async {
+    setState(() => _checking = true);
+    try {
+      await checkAndPresentUpdate(
+        context,
+        context.read<UpdateService>(),
+        manual: true,
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _checking = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      leading: _checking
+          ? const SizedBox.square(
+              dimension: 24,
+              child: CircularProgressIndicator(strokeWidth: 2.5),
+            )
+          : const Icon(Icons.system_update_outlined),
+      title: Text(context.t('Check for updates')),
+      subtitle: Text(context.t('Download the latest version from GitHub')),
+      onTap: _checking ? null : _check,
+    );
+  }
+}
+
+class _InstalledVersionText extends StatelessWidget {
+  const _InstalledVersionText();
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder(
+      future: context.read<UpdateService>().installedVersion(),
+      builder: (context, snapshot) {
+        final info = snapshot.data;
+        return Text(
+          info == null ? '…' : '${info.version} (${info.buildNumber})',
+        );
+      },
     );
   }
 }

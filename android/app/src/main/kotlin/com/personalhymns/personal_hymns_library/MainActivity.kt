@@ -8,8 +8,11 @@ import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.media.MediaMuxer.OutputFormat
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import android.provider.DocumentsContract
 import android.util.Log
+import androidx.core.content.FileProvider
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.plugin.common.MethodChannel
@@ -39,6 +42,16 @@ class MainActivity : FlutterActivity() {
                 mimeType = call.argument<String>("mimeType"),
                 result = result,
             )
+        }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "melodiox/app_update",
+        ).setMethodCallHandler { call, result ->
+            if (call.method != "installApk") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            installApk(call.argument<String>("path"), result)
         }
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
@@ -148,6 +161,53 @@ class MainActivity : FlutterActivity() {
                     )
                 }
             }
+        }
+    }
+
+    private fun installApk(path: String?, result: MethodChannel.Result) {
+        val apk = path?.let(::File)
+        if (apk == null || !apk.isFile) {
+            result.error("APK_MISSING", "The downloaded update was not found.", null)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !packageManager.canRequestPackageInstalls()
+        ) {
+            // Android 8+: the user must allow this app to install updates once.
+            try {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName"),
+                    ),
+                )
+            } catch (_: Throwable) {
+            }
+            result.error(
+                "INSTALL_PERMISSION_REQUIRED",
+                "Allow installing apps from Melodiox, then try again.",
+                null,
+            )
+            return
+        }
+        try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.updates", apk)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_ACTIVITY_NEW_TASK,
+                )
+            }
+            startActivity(intent)
+            result.success(null)
+        } catch (error: Throwable) {
+            Log.e(TAG, "Launching the installer failed", error)
+            result.error(
+                "INSTALL_FAILED",
+                error.message ?: error.javaClass.simpleName,
+                null,
+            )
         }
     }
 

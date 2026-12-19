@@ -611,4 +611,22 @@ const _arabic = <String, String>{
   'Delete scale': 'حذف المقام',
   'Delete "{name}"? Songs that already show this scale will keep the text value.':
       'هل تريد حذف "{name}"؟ ستحتفظ الترانيم التي تعرض هذا المقام بالقيمة النصية.',
+  'Updates': 'التحديثات',
+  'Check for updates': 'التحقق من التحديثات',
+  'Download the latest version from GitHub': 'تنزيل أحدث إصدار من GitHub',
+  "Couldn't check for updates": 'تعذر التحقق من التحديثات',
+  "You're using the latest version": 'أنت تستخدم أحدث إصدار',
+  'Update available': 'يتوفر تحديث',
+  'Melodiox {version} is available.': 'الإصدار {version} من Melodiox متاح.',
+  'Your songs and data are kept when updating. Making a database backup first is still recommended.':
+      'يتم الاحتفاظ بترانيمك وبياناتك عند التحديث، ومع ذلك يُنصح بعمل نسخة احتياطية من قاعدة البيانات أولاً.',
+  'Later': 'لاحقًا',
+  'Update': 'تحديث',
+  'Downloading update': 'جارٍ تنزيل التحديث',
+  'Update download failed': 'فشل تنزيل التحديث',
+  'Allow installing updates': 'السماح بتثبيت التحديثات',
+  'Allow Melodiox to install apps in the screen that opened, then come back and tap Install.':
+      'اسمح لتطبيق Melodiox بتثبيت التطبيقات من الشاشة التي فُتحت، ثم ارجع واضغط تثبيت.',
+  'Install': 'تثبيت',
+  'Update install failed': 'فشل تثبيت التحديث',
 };

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the folder where UpdateService saves downloaded APKs is shared,
+     and only with the system installer for the duration of the install. -->
+<paths>
+    <cache-path name="updates" path="updates/" />
+</paths>

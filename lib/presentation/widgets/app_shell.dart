@@ -1,6 +1,11 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../core/localization/app_localizations.dart';
+import '../../services/update_service.dart';
 import '../screens/chord_converter_screen.dart';
 import '../screens/favorites_screen.dart';
 import '../screens/home_screen.dart';
@@ -11,6 +16,7 @@ import '../screens/playlists_screen.dart';
 import '../screens/settings_screen.dart';
 import '../screens/tag_management_screen.dart';
 import 'shell_navigation_scope.dart';
+import 'update_flow.dart';
 
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
@@ -113,6 +119,16 @@ class _AppShellState extends State<AppShell> {
       const TagManagementScreen(),
       const SettingsScreen(),
     ];
+    // Quietly look for a newer release once the first frame is up. Runs at
+    // most every 12 hours and stays silent if offline or up to date.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !Platform.isAndroid) {
+        return;
+      }
+      unawaited(
+        checkAndPresentUpdate(context, context.read<UpdateService>()),
+      );
+    });
   }
 
   @override
